@@ -1,0 +1,7 @@
+*.exe
+build/
+Debug/
+Makefile*
+.qmake.stash
+release/
+debug/
