@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+//import 'home_screen.dart'; // Предполагаю, что ты создашь или создал этот экран
+import 'vacancies_screen.dart';
+import '../theme/app_colors.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -8,33 +11,27 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> {
-  int _currentIndex = 0;
+  int _currentIndex = 1; // Сразу ставим 1, чтобы при входе открывались Вакансии для теста
 
-  // Заглушки для наших будущих экранов
+  // Заменяем заглушки на реальные экраны
   final List<Widget> _pages = [
-    const Center(child: Text('Главная страница (Профиль/Статистика)', style: TextStyle(fontSize: 20))),
-    const Center(child: Text('Поиск вакансий (Список из БД)', style: TextStyle(fontSize: 20))),
-    const Center(child: Text('Поиск соискателей (Список из БД)', style: TextStyle(fontSize: 20))),
+    const Center(child: Text('Главная страница (В разработке)')), // Заменишь на HomeScreen
+    const VacanciesScreen(), // <--- Вставляем наш экран вакансий
+    const Center(child: Text('Поиск соискателей (В разработке)')),
   ];
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Бюро "Перспектива"'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.logout),
-            onPressed: () {
-              // Возврат на экран авторизации
-              Navigator.pushReplacementNamed(context, '/auth');
-            },
-          )
-        ],
+      backgroundColor: AppColors.background,
+      // ВАЖНО: Мы убрали глобальный AppBar, так как в VacanciesScreen есть свой хедер!
+      body: SafeArea(
+        child: _pages[_currentIndex],
       ),
-      body: _pages[_currentIndex],
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _currentIndex,
+        selectedItemColor: AppColors.accent, // Подсветка активной вкладки
+        unselectedItemColor: Colors.grey,
         onTap: (index) {
           setState(() {
             _currentIndex = index;

@@ -95,7 +95,7 @@ class _Header extends StatelessWidget {
           // Либо, более надежно для веба — просто TextButton внутри Row.
           TextButton(
             onPressed: () {
-              // Действие для "О нас" (например, скролл вниз или переход)
+              Navigator.pushNamed(context, '/about');
             },
             child: const Text(
               'О НАС',
@@ -370,7 +370,7 @@ class _Footer extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.business_center, color: Colors.black87, size: 32),
+                  const Icon(Icons.business, color: Colors.black87, size: 32),
                   const SizedBox(width: 8),
                   const Text(
                     'ПЕРСПЕКТИВА',
@@ -407,7 +407,25 @@ class _Footer extends StatelessWidget {
               ),
               const SizedBox(height: 24), // Синхронный отступ с левой колонкой
               InkWell(
-                onTap: () {}, // Заглушка для ссылки
+                onTap: () async {
+                  // Ссылка на скачивание нашего файла
+                  final Uri url = Uri.parse('http://127.0.0.1:8080/api/download/offer');
+                  
+                  try {
+                    if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+                      throw Exception('Не удалось запустить ссылку');
+                    }
+                  } catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Слишком частые запросы или файл не найден'),
+                          backgroundColor: AppColors.error,
+                        ),
+                      );
+                    }
+                  }
+                },
                 child: const Text(
                   'Оферта',
                   style: TextStyle(
