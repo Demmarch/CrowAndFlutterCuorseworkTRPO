@@ -161,27 +161,115 @@ crow::response getVacancies(const crow::request& req, const std::string& conn_st
     std::string role = getRoleFromHeader(req);
     if (role.empty()) return crow::response(401, "Unauthorized");
 
+    // Читаем параметры из URL (по умолчанию limit=30, offset=0)
+    int limit = req.url_params.get("limit") ? std::stoi(req.url_params.get("limit")) : 30;
+    int offset = req.url_params.get("offset") ? std::stoi(req.url_params.get("offset")) : 0;
+    std::string search = req.url_params.get("search") ? req.url_params.get("search") : "";
+
     try {
         pqxx::connection C(conn_str);
         pqxx::nontransaction N(C);
         
-        std::string query = "SELECT id, title, description, salary_min, salary_max, status FROM vacancies";
+        // Джоиним справочник активностей и работодателей для получения полных данных
+        std::string query = 
+            "SELECT v.id, v.title, v.description, v.salary_min, v.salary_max, v.status, v.created_at, "
+            "a.name AS activity_type, e.company_name "
+            "FROM vacancies v "
+            "LEFT JOIN activity_types a ON v.activity_type_id = a.id "
+            "LEFT JOIN employers e ON v.employer_id = e.id "
+            "WHERE v.title ILIKE $1 "; 
+            // ILIKE $1 ищет совпадения без учета регистра. Если search пустой, найдет всё ('%%')
+
         if (role == "applicant") {
-            query += " WHERE status = 'active'";
+            query += " AND v.status = 'active'";
         }
 
-        pqxx::result r = N.exec(query);
+        query += " ORDER BY v.created_at DESC LIMIT $2 OFFSET $3";
+
+        // Формируем паттерн для поиска: %текст%
+        std::string search_pattern = "%" + search + "%";
+
+        pqxx::result r = N.exec(query, pqxx::params{search_pattern, limit, offset});
+        
         std::vector<crow::json::wvalue> vacancies;
         for (auto row : r) {
             crow::json::wvalue vac;
             vac["id"] = row["id"].as<long long>();
             vac["title"] = row["title"].c_str();
             vac["description"] = row["description"].is_null() ? "" : row["description"].c_str();
+            vac["salary_min"] = row["salary_min"].is_null() ? 0 : row["salary_min"].as<int>();
+            vac["salary_max"] = row["salary_max"].is_null() ? 0 : row["salary_max"].as<int>();
             vac["status"] = row["status"].c_str();
+            vac["created_at"] = row["created_at"].is_null() ? "" : row["created_at"].c_str();
+            vac["activity_type"] = row["activity_type"].is_null() ? "" : row["activity_type"].c_str();
+            vac["company_name"] = row["company_name"].is_null() ? "" : row["company_name"].c_str();
             vacancies.push_back(std::move(vac));
         }
 
         return crow::response(200, crow::json::wvalue(vacancies));
+    } catch (const std::exception &e) {
+        return crow::response(500, e.what());
+    }
+}
+
+crow::response getMyCvs(const crow::request& req, const std::string& conn_str) {
+    std::string role = getRoleFromHeader(req);
+    // TODO: В идеале здесь нужно извлекать user_id из токена. 
+    // Пока сделаем заглушку-хардкод для тестирования (user_id = 1), 
+    // так как в нашей упрощенной авторизации мы не передаем user_id в хидерах.
+    long long mock_user_id = 1; // ЗАМЕНИТЬ ПОТОМ НА РЕАЛЬНЫЙ ID ИЗ ТОКЕНА
+
+    try {
+        pqxx::connection C(conn_str);
+        pqxx::nontransaction N(C);
+        
+        pqxx::result r = N.exec(
+            "SELECT c.id, c.title FROM cvs c "
+            "JOIN applicants a ON c.applicant_id = a.id "
+            "WHERE a.user_id = $1 AND c.is_active = true",
+            pqxx::params{mock_user_id}
+        );
+        
+        std::vector<crow::json::wvalue> cvs;
+        for (auto row : r) {
+            crow::json::wvalue cv;
+            cv["id"] = row["id"].as<long long>();
+            cv["title"] = row["title"].c_str();
+            cvs.push_back(std::move(cv));
+        }
+        return crow::response(200, crow::json::wvalue(cvs));
+    } catch (const std::exception &e) {
+        return crow::response(500, e.what());
+    }
+}
+
+crow::response applyToVacancy(const crow::request& req, const std::string& conn_str) {
+    auto body = crow::json::load(req.body);
+    if (!body) return crow::response(400, "Invalid JSON");
+
+    try {
+        pqxx::connection C(conn_str);
+        pqxx::work W(C);
+
+        long long vacancy_id = body["vacancy_id"].i();
+        long long cv_id = body["cv_id"].i();
+
+        // Проверяем, не откликался ли уже
+        pqxx::result check = W.exec(
+            "SELECT id FROM responses WHERE vacancy_id = $1 AND cv_id = $2",
+            pqxx::params{vacancy_id, cv_id}
+        );
+        if (!check.empty()) {
+            return crow::response(400, "Вы уже откликались на эту вакансию");
+        }
+
+        W.exec(
+            "INSERT INTO responses (vacancy_id, cv_id, status) VALUES ($1, $2, 'pending')",
+            pqxx::params{vacancy_id, cv_id}
+        );
+
+        W.commit();
+        return crow::response(201, crow::json::wvalue({{"status", "success"}}));
     } catch (const std::exception &e) {
         return crow::response(500, e.what());
     }
@@ -253,7 +341,7 @@ int main() {
     ([](const crow::request& req, crow::response& res) {
         std::string ip = req.remote_ip_address;
         
-        // 1. Проверка на спам (Кулдаун 10 секунд для одного IP)
+        // Проверка на спам (Кулдаун 10 секунд для одного IP)
         {
             std::lock_guard<std::mutex> lock(rl_mutex);
             auto it = offer_rate_limits.find(ip);
@@ -270,7 +358,7 @@ int main() {
             offer_rate_limits[ip] = std::chrono::steady_clock::now();
         }
 
-        // 2. Чтение и отдача файла
+        // Чтение и отдача файла
         std::ifstream file("Dump.pdf", std::ios::binary);
         if (!file.is_open()) {
             res.code = 404;
@@ -288,6 +376,12 @@ int main() {
         res.body = contents.str();
         res.end();
     });
+
+    CROW_ROUTE(app, "/api/apply").methods(crow::HTTPMethod::POST)
+        ([&conn_str](const crow::request& req) { return applyToVacancy(req, conn_str); });
+
+    CROW_ROUTE(app, "/api/my-cvs").methods(crow::HTTPMethod::GET)
+        ([&conn_str](const crow::request& req) { return getMyCvs(req, conn_str); });
 
     std::cout << "Server starting on http://localhost:8080" << std::endl;
     app.port(8080).multithreaded().run();
