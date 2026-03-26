@@ -3,6 +3,7 @@ import 'theme/app_colors.dart';
 import 'screens/welcome_screen.dart';
 import 'screens/auth_screen.dart';
 import 'screens/main_screen.dart';
+import 'screens/about_us_screen.dart';
 
 void main() {
   runApp(const PerspektivaApp());
@@ -38,6 +39,7 @@ class PerspektivaApp extends StatelessWidget {
       initialRoute: '/welcome',
       routes: {
         '/welcome': (context) => const WelcomeScreen(),
+        '/about': (context) => const AboutUsScreen(),
         '/auth': (context) => const AuthScreen(),
         '/main': (context) => const MainScreen(),
       },
