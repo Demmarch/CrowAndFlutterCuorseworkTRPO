@@ -2,6 +2,14 @@ import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class HttpResponseException implements Exception {
+  final http.Response response;
+  HttpResponseException(this.response);
+
+  @override
+  String toString() => 'Ошибка сервера: ${response.statusCode} - ${response.body}';
+}
+
 class ApiService {
   // ВАЖНО: Если тестируешь на Android-эмуляторе, используй 10.0.2.2 вместо localhost/127.0.0.1
   // Для iOS-симулятора или Windows-сборки оставь http://127.0.0.1:8080
@@ -113,23 +121,81 @@ class ApiService {
       return {'success': false, 'error': e.toString()};
     }
   }
+  
 
   // 4. Получение вакансий
-  Future<List<dynamic>> getVacancies() async {
+  Future<List<dynamic>> getVacancies({int limit = 30, int offset = 0, String search = ""}) async {
     try {
       final response = await http.get(
-        Uri.parse('$baseUrl/vacancies'),
+        Uri.parse('$baseUrl/vacancies?limit=$limit&offset=$offset&search=$search'),
         headers: await _getHeaders(requiresAuth: true),
       );
 
       if (response.statusCode == 200) {
         return jsonDecode(response.body);
       } else {
-        throw Exception('Ошибка загрузки вакансий: ${response.statusCode}');
+        throw HttpResponseException(response);
       }
+    } on HttpResponseException catch (e) {
+      print('Код ошибки: ${e.response.statusCode}');
+      print('Тело ответа: ${e.response.body}');
+      print('Хедеры: ${e.response.headers}');
+      
+      // Можно прокинуть ошибку дальше в UI (например, в BLoC или Provider)
+      rethrow; 
+      
+    // Перехватываем остальные ошибки (например, нет интернета - SocketException)
     } catch (e) {
+      // Здесь response нет, так как запрос вообще не дошел до сервера
       throw Exception('Ошибка сети: $e');
     }
+  }
+
+  // Получение резюме
+  Future<List<dynamic>> getMyCvs() async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/my-cvs'),
+      headers: await _getHeaders(requiresAuth: true),
+    );
+    if (response.statusCode == 200) return jsonDecode(response.body);
+    throw Exception('Ошибка загрузки резюме');
+  }
+
+  Future<bool> createCv(Map<String, dynamic> data) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/cvs'),
+      headers: await _getHeaders(requiresAuth: true),
+      body: jsonEncode(data),
+    );
+    return response.statusCode == 201;
+  }
+
+  Future<bool> updateCv(int cvId, Map<String, dynamic> data) async {
+    final response = await http.put(
+      Uri.parse('$baseUrl/cvs/$cvId'),
+      headers: await _getHeaders(requiresAuth: true),
+      body: jsonEncode(data),
+    );
+    return response.statusCode == 200;
+  }
+
+  // --- ОТКЛИКИ ---
+  Future<List<dynamic>> getMyApplications() async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/my-applications'),
+      headers: await _getHeaders(requiresAuth: true),
+    );
+    if (response.statusCode == 200) return jsonDecode(response.body);
+    throw Exception('Ошибка загрузки откликов');
+  }
+
+  Future<bool> applyToVacancy(int vacancyId, int cvId) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/apply'),
+      headers: await _getHeaders(requiresAuth: true),
+      body: jsonEncode({'vacancy_id': vacancyId, 'cv_id': cvId}),
+    );
+    return response.statusCode == 201;
   }
 
   // 5. Получение соискателей
@@ -146,11 +212,44 @@ class ApiService {
         throw Exception('Ошибка загрузки соискателей: ${response.body}');
       }
     } catch (e) {
-      throw Exception('Ошибка сети: $e');
+      throw Exception('Сервер вернул ошибку 500: ${e.toString()}');
     }
   }
 
-  // 6. Выход (Очистка локальных данных)
+  Future<List<Map<String, dynamic>>> getActivityTypes() async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/activity-types'),
+      headers: await _getHeaders(requiresAuth: true),
+    );
+    if (response.statusCode == 200) {
+      final List<dynamic> data = jsonDecode(response.body);
+      return List<Map<String, dynamic>>.from(data);
+    }
+    throw Exception('Ошибка загрузки типов активности: ${response.body}');
+  }
+
+  Future<Map<String, dynamic>> getProfile() async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/profile'),
+      headers: await _getHeaders(requiresAuth: true),
+    );
+    if (response.statusCode == 200) {
+      return jsonDecode(response.body);
+    }
+    throw Exception('Ошибка загрузки профиля: ${response.body}');
+  }
+
+  // Обновление данных профиля
+  Future<bool> updateProfile(Map<String, dynamic> data) async {
+    final response = await http.put(
+      Uri.parse('$baseUrl/profile'),
+      headers: await _getHeaders(requiresAuth: true),
+      body: jsonEncode(data),
+    );
+    return response.statusCode == 200;
+  }
+
+  // Выход (Очистка локальных данных)
   Future<void> logout() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('auth_token');

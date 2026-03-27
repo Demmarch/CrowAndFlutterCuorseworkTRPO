@@ -1,10 +1,9 @@
-// lib/models/vacancy.dart
 class Vacancy {
   final int id;
   final String title;
   final String description;
-  final int salaryMin;
-  final int salaryMax;
+  final double salaryMin;
+  final double salaryMax;
   final String status;
   final String createdAt;
   final String activityType;

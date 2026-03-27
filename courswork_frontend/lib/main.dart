@@ -4,6 +4,9 @@ import 'screens/welcome_screen.dart';
 import 'screens/auth_screen.dart';
 import 'screens/main_screen.dart';
 import 'screens/about_us_screen.dart';
+import 'screens/profile_screen.dart';
+import 'screens/my_applications_screen.dart';
+import 'screens/my_cvs_screen.dart';
 
 void main() {
   runApp(const PerspektivaApp());
@@ -42,6 +45,9 @@ class PerspektivaApp extends StatelessWidget {
         '/about': (context) => const AboutUsScreen(),
         '/auth': (context) => const AuthScreen(),
         '/main': (context) => const MainScreen(),
+        '/profile': (context) => const ProfileScreen(),
+        '/my_cvs': (context) => const MyCvsScreen(),
+        '/my_applications': (context) => const MyResponsesScreen(),
       },
     );
   }

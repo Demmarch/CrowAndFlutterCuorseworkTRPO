@@ -3,22 +3,20 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const Color _darkFooterBackground = Color(0xFF1E1E1E);
-
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background, // Белый фон
+      backgroundColor: AppColors.background,
       body: SafeArea(
         child: Column(
           children: [
-            // 1. Фиксированный Хедер (всегда виден)
+            // Фиксированный Хедер (всегда виден)
             const _Header(),
 
-            // 2. Скроллируемая область контента
+            // Скроллируемая область контента
             Expanded(
               child: SingleChildScrollView(
                 child: Column(
@@ -39,7 +37,7 @@ class WelcomeScreen extends StatelessWidget {
                     
                     const SizedBox(height: 60), // Отступ перед подвалом
 
-                    // 3. Подвал сайта (Footer)
+                    // Подвал сайта (Footer)
                     const _Footer(),
                   ],
                 ),
@@ -52,7 +50,7 @@ class WelcomeScreen extends StatelessWidget {
   }
 }
 
-// --- Виджет Хедера ---
+// Виджет Хедера
 class _Header extends StatelessWidget {
   const _Header();
 
@@ -88,11 +86,6 @@ class _Header extends StatelessWidget {
             ],
           ),
 
-          // Центральная часть: О НАС
-          // Чтобы кнопка была РОВНО по центру, мы используем этот трюк:
-          // Хедер разбит на spaceBetween, поэтому мы вставляем сюда виджет,
-          // который занимает оставшееся место, и внутри него центрируем кнопку.
-          // Либо, более надежно для веба — просто TextButton внутри Row.
           TextButton(
             onPressed: () {
               Navigator.pushNamed(context, '/about');
@@ -140,7 +133,7 @@ class _Header extends StatelessWidget {
   }
 }
 
-// --- Секция с заголовком и поиском (центрированная) ---
+// Секция с заголовком и поиском (центрированная)
 class _HeroSection extends StatelessWidget {
   const _HeroSection();
 
@@ -221,7 +214,7 @@ class _HeroSection extends StatelessWidget {
   }
 }
 
-// --- Секция с карточками (в линию) ---
+// Секция с карточками
 class _CardsSection extends StatelessWidget {
   const _CardsSection();
 
@@ -318,7 +311,7 @@ class _WelcomeCard extends StatelessWidget {
                 ),
               ),
               
-              // Точный отступ между текстом и кнопкой (80 по координатам Figma)
+              // Точный отступ между текстом и кнопкой
               const SizedBox(height: 80),
 
               // Кнопка: уменьшена ширина, выровнена по левому краю
