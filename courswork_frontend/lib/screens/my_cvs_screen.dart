@@ -26,7 +26,7 @@ class _MyCvsScreenState extends State<MyCvsScreen> {
     bool isActive = cv?.isActive ?? true;
     int? selectedActivityId = cv?.activityTypeId;
 
-    if (selectedActivityId == 0 && _viewModel.activityTypes.isNotEmpty) {
+    if ((selectedActivityId == null || selectedActivityId == 0) && _viewModel.activityTypes.isNotEmpty) {
       selectedActivityId = _viewModel.activityTypes.first['id'];
     }
 
@@ -48,8 +48,8 @@ class _MyCvsScreenState extends State<MyCvsScreen> {
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<int>(
-                      decoration: const InputDecoration(labelText: 'Тип занятости'),
-                      value: selectedActivityId,
+                      decoration: const InputDecoration(labelText: 'Тип активности'),
+                      initialValue: selectedActivityId,
                       items: _viewModel.activityTypes.map((type) {
                         return DropdownMenuItem<int>(
                           value: type['id'],

@@ -8,6 +8,7 @@ import 'screens/profile_screen.dart';
 import 'screens/my_applications_screen.dart';
 import 'screens/my_cvs_screen.dart';
 
+
 void main() {
   runApp(const PerspektivaApp());
 }

@@ -33,7 +33,7 @@ class ApiService {
     return headers;
   }
 
-  // 1. Авторизация
+  // Авторизация
   Future<Map<String, dynamic>> login(String login, String password) async {
     print("Login try");
     try {
@@ -198,24 +198,6 @@ class ApiService {
     return response.statusCode == 201;
   }
 
-  // 5. Получение соискателей
-  Future<List<dynamic>> getApplicants() async {
-    try {
-      final response = await http.get(
-        Uri.parse('$baseUrl/applicants'),
-        headers: await _getHeaders(requiresAuth: true),
-      );
-
-      if (response.statusCode == 200) {
-        return jsonDecode(response.body);
-      } else {
-        throw Exception('Ошибка загрузки соискателей: ${response.body}');
-      }
-    } catch (e) {
-      throw Exception('Сервер вернул ошибку 500: ${e.toString()}');
-    }
-  }
-
   Future<List<Map<String, dynamic>>> getActivityTypes() async {
     final response = await http.get(
       Uri.parse('$baseUrl/activity-types'),
@@ -245,6 +227,98 @@ class ApiService {
       Uri.parse('$baseUrl/profile'),
       headers: await _getHeaders(requiresAuth: true),
       body: jsonEncode(data),
+    );
+    return response.statusCode == 200;
+  }
+
+  // === МЕТОДЫ РАБОТОДАТЕЛЯ ===
+
+  // 1. Свои вакансии
+  Future<List<dynamic>> getMyVacancies() async {
+    final response = await http.get(Uri.parse('$baseUrl/my-vacancies'), headers: await _getHeaders(requiresAuth: true));
+    if (response.statusCode == 200) return jsonDecode(response.body);
+    throw Exception('Ошибка загрузки ваших вакансий');
+  }
+
+  Future<bool> createVacancy(Map<String, dynamic> data) async {
+    final response = await http.post(Uri.parse('$baseUrl/vacancies'), headers: await _getHeaders(requiresAuth: true), body: jsonEncode(data));
+    return response.statusCode == 201;
+  }
+
+  Future<bool> updateVacancy(int id, Map<String, dynamic> data) async {
+    final response = await http.put(Uri.parse('$baseUrl/vacancies/$id'), headers: await _getHeaders(requiresAuth: true), body: jsonEncode(data));
+    return response.statusCode == 200;
+  }
+
+  // 2. Работа с соискателями
+  // (Замени старый getApplicants, если он возвращал List<dynamic>, на этот)
+  Future<List<dynamic>> getApplicants() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/applicants'),
+        headers: await _getHeaders(requiresAuth: true),
+      );
+
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body);
+      } else {
+        throw Exception('Ошибка загрузки соискателей: ${response.body}');
+      }
+    } catch (e) {
+      throw Exception('Сервер вернул ошибку 500: ${e.toString()}');
+    }
+  }
+
+  Future<List<dynamic>> getApplicantCvs(int applicantId) async {
+    final response = await http.get(Uri.parse('$baseUrl/applicants/$applicantId/cvs'), headers: await _getHeaders(requiresAuth: true));
+    if (response.statusCode == 200) return jsonDecode(response.body);
+    throw Exception('Ошибка загрузки резюме кандидата');
+  }
+
+  Future<bool> createOffer(int vacancyId, int cvId) async {
+    final response = await http.post(Uri.parse('$baseUrl/offer'), headers: await _getHeaders(requiresAuth: true), body: jsonEncode({'vacancy_id': vacancyId, 'cv_id': cvId}));
+    if (response.statusCode == 201) return true;
+    throw Exception(response.body); // Прокидываем текст ошибки (например: "Уже откликнулся")
+  }
+
+  // 3. Отклики
+  Future<List<dynamic>> getEmployerApplications() async {
+    final response = await http.get(Uri.parse('$baseUrl/employer-applications'), headers: await _getHeaders(requiresAuth: true));
+    if (response.statusCode == 200) return jsonDecode(response.body);
+    throw Exception('Ошибка загрузки откликов');
+  }
+
+  Future<bool> updateApplicationStatus(int appId, String status) async {
+    final response = await http.put(Uri.parse('$baseUrl/applications/$appId/status'), headers: await _getHeaders(requiresAuth: true), body: jsonEncode({'status': status}));
+    return response.statusCode == 200;
+  }
+
+  // Получить все резюме (для поиска работодателем)
+  Future<List<dynamic>> searchAllCvs(String query) async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/search-cvs?search=$query'), 
+      headers: await _getHeaders(requiresAuth: true)
+    );
+    if (response.statusCode == 200) return jsonDecode(response.body);
+    throw Exception('Ошибка загрузки базы резюме');
+  }
+
+  // МЕТОДЫ АДМИНИСТРИРОВАНИЯ
+
+  Future<List<dynamic>> getEmployeesForAdmin() async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/admin/users'), 
+      headers: await _getHeaders(requiresAuth: true)
+    );
+    if (response.statusCode == 200) return jsonDecode(response.body);
+    throw Exception('Ошибка загрузки списка сотрудников');
+  }
+
+  Future<bool> adminUpdateUser(int userId, Map<String, dynamic> data) async {
+    final response = await http.put(
+      Uri.parse('$baseUrl/admin/users/$userId'), 
+      headers: await _getHeaders(requiresAuth: true),
+      body: jsonEncode(data)
     );
     return response.statusCode == 200;
   }

@@ -11,6 +11,10 @@ class CustomHeader extends StatelessWidget {
   final Function(String)? onSearch;
   final VoidCallback? onFilterTap;
 
+  final bool showToggle;
+  final int currentSearchMode; // 0 = Соискатели, 1 = Резюме
+  final Function(int)? onSearchModeChanged;
+
   const CustomHeader({
     super.key,
     this.showSearch = false,
@@ -19,6 +23,10 @@ class CustomHeader extends StatelessWidget {
     this.searchController,
     this.onSearch,
     this.onFilterTap,
+
+    this.showToggle = false,
+    this.currentSearchMode = 0,
+    this.onSearchModeChanged,
   });
 
   void _logout(BuildContext context) async {
@@ -36,7 +44,7 @@ class CustomHeader extends StatelessWidget {
         color: AppColors.background,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 10,
             offset: const Offset(0, 5),
           ),
@@ -87,7 +95,7 @@ class CustomHeader extends StatelessWidget {
                     controller: searchController,
                     onChanged: onSearch,
                     decoration: InputDecoration(
-                      hintText: 'Поиск вакансий...',
+                      hintText: 'Поиск...',
                       prefixIcon: const Icon(Icons.search, color: Colors.grey),
                       filled: true,
                       fillColor: AppColors.secondaryBackground,
@@ -112,7 +120,35 @@ class CustomHeader extends StatelessWidget {
                 ),
               ],
             ),
-          ]
+          ],
+          if (showToggle) ...[
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<int>(
+                  segments: const [
+                    ButtonSegment(value: 0, label: Text('По соискателям', style: TextStyle(fontSize: 13))),
+                    ButtonSegment(value: 1, label: Text('По резюме', style: TextStyle(fontSize: 13))),
+                  ],
+                  selected: {currentSearchMode},
+                  onSelectionChanged: (Set<int> newSelection) {
+                    if (onSearchModeChanged != null) {
+                      onSearchModeChanged!(newSelection.first);
+                    }
+                  },
+                  style: ButtonStyle(
+                    backgroundColor: WidgetStateProperty.resolveWith<Color>((Set<WidgetState> states) {
+                      if (states.contains(WidgetState.selected)) return AppColors.accent.withValues(alpha: 0.1);
+                      return Colors.transparent;
+                    }),
+                    foregroundColor: WidgetStateProperty.resolveWith<Color>((Set<WidgetState> states) {
+                      if (states.contains(WidgetState.selected)) return AppColors.accent;
+                      return Colors.black87;
+                    }),
+                  ),
+                ),
+              ),
+            ],
         ],
       ),
     );
