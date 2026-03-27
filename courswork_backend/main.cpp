@@ -18,13 +18,29 @@ std::mutex rl_mutex; // Мьютекс для безопасной многоп�
 
 // --- Вспомогательная функция ---
 
-// Получение роли из заголовка (имитация проверки токена)
+// Получение роли из заголовка
 std::string getRoleFromHeader(const crow::request& req) {
     auto auth_header = req.get_header_value("Authorization");
     if (auth_header.find("Bearer ") == 0) {
-        return auth_header.substr(7);
+        std::string token = auth_header.substr(7);
+        auto pos = token.find(':');
+        if (pos != std::string::npos) return token.substr(pos + 1);
+        return token;
     }
     return "";
+}
+
+// Получение ID пользователя из заголовка
+long long getUserIdFromHeader(const crow::request& req) {
+    auto auth_header = req.get_header_value("Authorization");
+    if (auth_header.find("Bearer ") == 0) {
+        std::string token = auth_header.substr(7);
+        auto pos = token.find(':');
+        if (pos != std::string::npos) {
+            try { return std::stoll(token.substr(0, pos)); } catch (...) { return -1; }
+        }
+    }
+    return -1;
 }
 
 crow::response applicantReg(const crow::request& req, const std::string& conn_str) {
@@ -149,10 +165,113 @@ crow::response loginUser(const crow::request& req, const std::string& conn_str) 
         res["status"] = "success";
         res["user_id"] = r[0]["id"].as<long long>();
         res["role"] = r[0]["role"].c_str();
-        res["token"] = std::string(r[0]["role"].c_str());
+        res["token"] = std::to_string(r[0]["id"].as<long long>()) + ":" + r[0]["role"].c_str();
 
         return crow::response(200, res);
     } catch (const std::exception &e) {
+        return crow::response(500, e.what());
+    }
+}
+
+// Получение данных профиля
+crow::response getProfile(const crow::request& req, const std::string& conn_str) {
+    long long user_id = getUserIdFromHeader(req);
+    std::string role = getRoleFromHeader(req);
+    if (user_id == -1 || role.empty()) return crow::response(401, "Unauthorized");
+
+    try {
+        pqxx::connection C(conn_str);
+        pqxx::nontransaction N(C);
+        
+        crow::json::wvalue res;
+        
+        // Исправлено: используем N.exec с pqxx::params
+        pqxx::result u = N.exec("SELECT login, email FROM users WHERE id = $1", pqxx::params{user_id});
+        if (u.empty()) return crow::response(404, "User not found");
+        
+        res["login"] = u[0]["login"].c_str();
+        res["email"] = u[0]["email"].c_str();
+        res["role"] = role;
+
+        // В зависимости от роли тянем доп. данные
+        if (role == "applicant") {
+            // Исправлено: используем N.exec с pqxx::params
+            pqxx::result app = N.exec("SELECT last_name, first_name, middle_name, phone FROM applicants WHERE user_id = $1", pqxx::params{user_id});
+            if (!app.empty()) {
+                res["last_name"] = app[0]["last_name"].is_null() ? "" : app[0]["last_name"].c_str();
+                res["first_name"] = app[0]["first_name"].is_null() ? "" : app[0]["first_name"].c_str();
+                res["middle_name"] = app[0]["middle_name"].is_null() ? "" : app[0]["middle_name"].c_str();
+                res["phone"] = app[0]["phone"].is_null() ? "" : app[0]["phone"].c_str();
+            }
+        } else if (role == "employer") {
+            // Исправлено: используем N.exec с pqxx::params
+            pqxx::result emp = N.exec("SELECT company_name, address, phone, description FROM employers WHERE user_id = $1", pqxx::params{user_id});
+            if (!emp.empty()) {
+                res["company_name"] = emp[0]["company_name"].is_null() ? "" : emp[0]["company_name"].c_str();
+                res["address"] = emp[0]["address"].is_null() ? "" : emp[0]["address"].c_str();
+                res["phone"] = emp[0]["phone"].is_null() ? "" : emp[0]["phone"].c_str();
+                res["description"] = emp[0]["description"].is_null() ? "" : emp[0]["description"].c_str();
+            }
+        }
+
+        return crow::response(200, res);
+    } catch (const std::exception &e) {
+        CROW_LOG_ERROR << "Ошибка getProfile: " << e.what();
+        return crow::response(500, e.what());
+    }
+}
+
+// Обновление профиля
+crow::response updateProfile(const crow::request& req, const std::string& conn_str) {
+    long long user_id = getUserIdFromHeader(req);
+    std::string role = getRoleFromHeader(req);
+    if (user_id == -1 || role.empty()) return crow::response(401, "Unauthorized");
+
+    auto body = crow::json::load(req.body);
+    if (!body) return crow::response(400, "Invalid JSON");
+
+    try {
+        pqxx::connection C(conn_str);
+        pqxx::work W(C);
+
+        // Обновляем общие данные (email).
+        if (body.has("email")) {
+            // Исправлено: явное приведение к std::string и использование W.exec с pqxx::params
+            std::string new_email = std::string(body["email"].s());
+            W.exec("UPDATE users SET email = $1 WHERE id = $2", pqxx::params{new_email, user_id});
+        }
+
+        // Обновляем специфичные таблицы
+        if (role == "applicant") {
+            // Исправлено: явное приведение к std::string для тернарного оператора
+            std::string last_name = body.has("last_name") ? std::string(body["last_name"].s()) : "";
+            std::string first_name = body.has("first_name") ? std::string(body["first_name"].s()) : "";
+            std::string middle_name = body.has("middle_name") ? std::string(body["middle_name"].s()) : "";
+            std::string phone = body.has("phone") ? std::string(body["phone"].s()) : "";
+            
+            // Исправлено: W.exec вместо W.exec_params
+            W.exec(
+                "UPDATE applicants SET last_name = $1, first_name = $2, middle_name = $3, phone = $4 WHERE user_id = $5",
+                pqxx::params{last_name, first_name, middle_name, phone, user_id}
+            );
+        } else if (role == "employer") {
+            // Исправлено: явное приведение к std::string для тернарного оператора
+            std::string company_name = body.has("company_name") ? std::string(body["company_name"].s()) : "";
+            std::string address = body.has("address") ? std::string(body["address"].s()) : "";
+            std::string phone = body.has("phone") ? std::string(body["phone"].s()) : "";
+            std::string description = body.has("description") ? std::string(body["description"].s()) : "";
+
+            // Исправлено: W.exec вместо W.exec_params
+            W.exec(
+                "UPDATE employers SET company_name = $1, address = $2, phone = $3, description = $4 WHERE user_id = $5",
+                pqxx::params{company_name, address, phone, description, user_id}
+            );
+        }
+
+        W.commit();
+        return crow::response(200, crow::json::wvalue({{"status", "success"}}));
+    } catch (const std::exception &e) {
+        CROW_LOG_ERROR << "Ошибка updateProfile: " << e.what();
         return crow::response(500, e.what());
     }
 }
@@ -197,8 +316,8 @@ crow::response getVacancies(const crow::request& req, const std::string& conn_st
             vac["id"] = row["id"].as<long long>();
             vac["title"] = row["title"].c_str();
             vac["description"] = row["description"].is_null() ? "" : row["description"].c_str();
-            vac["salary_min"] = row["salary_min"].is_null() ? 0 : row["salary_min"].as<int>();
-            vac["salary_max"] = row["salary_max"].is_null() ? 0 : row["salary_max"].as<int>();
+            vac["salary_min"] = row["salary_min"].is_null() ? 0 : row["salary_min"].as<double>();
+            vac["salary_max"] = row["salary_max"].is_null() ? 0 : row["salary_max"].as<double>();
             vac["status"] = row["status"].c_str();
             vac["created_at"] = row["created_at"].is_null() ? "" : row["created_at"].c_str();
             vac["activity_type"] = row["activity_type"].is_null() ? "" : row["activity_type"].c_str();
@@ -208,42 +327,126 @@ crow::response getVacancies(const crow::request& req, const std::string& conn_st
 
         return crow::response(200, crow::json::wvalue(vacancies));
     } catch (const std::exception &e) {
+        CROW_LOG_ERROR << "Database error in getVacancies: " << e.what();
         return crow::response(500, e.what());
     }
 }
 
 crow::response getMyCvs(const crow::request& req, const std::string& conn_str) {
-    std::string role = getRoleFromHeader(req);
-    // TODO: В идеале здесь нужно извлекать user_id из токена. 
-    // Пока сделаем заглушку-хардкод для тестирования (user_id = 1), 
-    // так как в нашей упрощенной авторизации мы не передаем user_id в хидерах.
-    long long mock_user_id = 1; // ЗАМЕНИТЬ ПОТОМ НА РЕАЛЬНЫЙ ID ИЗ ТОКЕНА
+    long long user_id = getUserIdFromHeader(req);
+    if (user_id == -1) return crow::response(401, "Unauthorized");
 
     try {
         pqxx::connection C(conn_str);
         pqxx::nontransaction N(C);
         
-        pqxx::result r = N.exec(
-            "SELECT c.id, c.title FROM cvs c "
+        std::string query = 
+            "SELECT c.id, c.title, c.description, c.is_active, c.created_at, c.activity_type_id, at.name as activity_type "
+            "FROM cvs c "
             "JOIN applicants a ON c.applicant_id = a.id "
-            "WHERE a.user_id = $1 AND c.is_active = true",
-            pqxx::params{mock_user_id}
-        );
+            "LEFT JOIN activity_types at ON c.activity_type_id = at.id "
+            "WHERE a.user_id = $1 "
+            "ORDER BY c.created_at DESC";
+
+        // Исправлено: exec вместо exec_params
+        pqxx::result r = N.exec(query, pqxx::params{user_id});
         
         std::vector<crow::json::wvalue> cvs;
         for (auto row : r) {
             crow::json::wvalue cv;
             cv["id"] = row["id"].as<long long>();
             cv["title"] = row["title"].c_str();
+            cv["description"] = row["description"].is_null() ? "" : row["description"].c_str();
+            cv["is_active"] = row["is_active"].as<bool>();
+            cv["created_at"] = row["created_at"].is_null() ? "" : row["created_at"].c_str();
+            cv["activity_type_id"] = row["activity_type_id"].is_null() ? 0 : row["activity_type_id"].as<int>();
+            cv["activity_type"] = row["activity_type"].is_null() ? "" : row["activity_type"].c_str();
             cvs.push_back(std::move(cv));
         }
         return crow::response(200, crow::json::wvalue(cvs));
     } catch (const std::exception &e) {
+        CROW_LOG_ERROR << "Ошибка getMyCvs: " << e.what();
+        return crow::response(500, e.what());
+    }
+}
+
+crow::response createCv(const crow::request& req, const std::string& conn_str) {
+    long long user_id = getUserIdFromHeader(req);
+    if (user_id == -1) return crow::response(401, "Unauthorized");
+
+    auto body = crow::json::load(req.body);
+    if (!body) return crow::response(400, "Invalid JSON");
+
+    try {
+        pqxx::connection C(conn_str);
+        pqxx::work W(C);
+
+        // Исправлено: exec вместо exec_params
+        pqxx::result app_res = W.exec("SELECT id FROM applicants WHERE user_id = $1", pqxx::params{user_id});
+        if (app_res.empty()) return crow::response(403, "Только соискатель может создавать резюме");
+        long long applicant_id = app_res[0]["id"].as<long long>();
+
+        std::string title = body["title"].s();
+        std::string description = body.has("description") ? std::string(body["description"].s()) : "";
+        int activity_type_id = body["activity_type_id"].i();
+        bool is_active = body.has("is_active") ? body["is_active"].b() : true;
+
+        // Исправлено: exec вместо exec_params
+        W.exec(
+            "INSERT INTO cvs (applicant_id, activity_type_id, title, description, is_active) "
+            "VALUES ($1, $2, $3, $4, $5)",
+            pqxx::params{applicant_id, activity_type_id, title, description, is_active}
+        );
+
+        W.commit();
+        return crow::response(201, crow::json::wvalue({{"status", "success"}}));
+    } catch (const std::exception &e) {
+        CROW_LOG_ERROR << "Ошибка createCv: " << e.what();
+        return crow::response(500, e.what());
+    }
+}
+
+crow::response updateCv(const crow::request& req, int cv_id, const std::string& conn_str) {
+    long long user_id = getUserIdFromHeader(req);
+    if (user_id == -1) return crow::response(401, "Unauthorized");
+
+    auto body = crow::json::load(req.body);
+    if (!body) return crow::response(400, "Invalid JSON");
+
+    try {
+        pqxx::connection C(conn_str);
+        pqxx::work W(C);
+
+        // Исправлено: exec вместо exec_params
+        pqxx::result check = W.exec(
+            "SELECT c.id FROM cvs c JOIN applicants a ON c.applicant_id = a.id WHERE c.id = $1 AND a.user_id = $2",
+            pqxx::params{cv_id, user_id}
+        );
+        if (check.empty()) return crow::response(403, "Access denied");
+
+        std::string title = body["title"].s();
+        std::string description = body.has("description") ? std::string(body["description"].s()) : "";
+        int activity_type_id = body["activity_type_id"].i();
+        bool is_active = body["is_active"].b();
+
+        // Исправлено: exec вместо exec_params
+        W.exec(
+            "UPDATE cvs SET title = $1, description = $2, activity_type_id = $3, is_active = $4 WHERE id = $5",
+            pqxx::params{title, description, activity_type_id, is_active, cv_id}
+        );
+
+        W.commit();
+        return crow::response(200, crow::json::wvalue({{"status", "success"}}));
+    } catch (const std::exception &e) {
+        CROW_LOG_ERROR << "Ошибка updateCv: " << e.what();
         return crow::response(500, e.what());
     }
 }
 
 crow::response applyToVacancy(const crow::request& req, const std::string& conn_str) {
+    long long user_id = getUserIdFromHeader(req);
+    if (user_id == -1) return crow::response(401, "Unauthorized");
+
     auto body = crow::json::load(req.body);
     if (!body) return crow::response(400, "Invalid JSON");
 
@@ -254,23 +457,72 @@ crow::response applyToVacancy(const crow::request& req, const std::string& conn_
         long long vacancy_id = body["vacancy_id"].i();
         long long cv_id = body["cv_id"].i();
 
-        // Проверяем, не откликался ли уже
+        // Исправлено: exec вместо exec_params
+        pqxx::result cv_check = W.exec("SELECT is_active FROM cvs WHERE id = $1", pqxx::params{cv_id});
+        if (cv_check.empty() || !cv_check[0]["is_active"].as<bool>()) {
+            return crow::response(400, "Нельзя откликнуться неактивным резюме");
+        }
+
+        // Исправлено: exec вместо exec_params
         pqxx::result check = W.exec(
-            "SELECT id FROM responses WHERE vacancy_id = $1 AND cv_id = $2",
+            "SELECT id FROM applications WHERE vacancy_id = $1 AND cv_id = $2",
             pqxx::params{vacancy_id, cv_id}
         );
         if (!check.empty()) {
             return crow::response(400, "Вы уже откликались на эту вакансию");
         }
 
+        // Исправлено: exec вместо exec_params
         W.exec(
-            "INSERT INTO responses (vacancy_id, cv_id, status) VALUES ($1, $2, 'pending')",
+            "INSERT INTO applications (vacancy_id, cv_id, status) VALUES ($1, $2, 'applied')",
             pqxx::params{vacancy_id, cv_id}
         );
 
         W.commit();
         return crow::response(201, crow::json::wvalue({{"status", "success"}}));
     } catch (const std::exception &e) {
+        CROW_LOG_ERROR << "Ошибка applyToVacancy: " << e.what();
+        return crow::response(500, e.what());
+    }
+}
+
+crow::response getMyApplications(const crow::request& req, const std::string& conn_str) {
+    long long user_id = getUserIdFromHeader(req);
+    if (user_id == -1) return crow::response(401, "Unauthorized");
+
+    try {
+        pqxx::connection C(conn_str);
+        pqxx::nontransaction N(C);
+        
+        std::string query = 
+            "SELECT app.id, app.status, app.created_at, "
+            "v.title AS vacancy_title, e.company_name, "
+            "c.title AS cv_title "
+            "FROM applications app "
+            "JOIN vacancies v ON app.vacancy_id = v.id "
+            "JOIN employers e ON v.employer_id = e.id "
+            "JOIN cvs c ON app.cv_id = c.id "
+            "JOIN applicants a ON c.applicant_id = a.id "
+            "WHERE a.user_id = $1 "
+            "ORDER BY app.created_at DESC";
+
+        // Исправлено: exec вместо exec_params
+        pqxx::result r = N.exec(query, pqxx::params{user_id});
+        
+        std::vector<crow::json::wvalue> apps;
+        for (auto row : r) {
+            crow::json::wvalue a;
+            a["id"] = row["id"].as<long long>();
+            a["status"] = row["status"].c_str();
+            a["created_at"] = row["created_at"].is_null() ? "" : row["created_at"].c_str();
+            a["vacancy_title"] = row["vacancy_title"].c_str();
+            a["company_name"] = row["company_name"].c_str();
+            a["cv_title"] = row["cv_title"].c_str();
+            apps.push_back(std::move(a));
+        }
+        return crow::response(200, crow::json::wvalue(apps));
+    } catch (const std::exception &e) {
+        CROW_LOG_ERROR << "Ошибка getMyApplications: " << e.what();
         return crow::response(500, e.what());
     }
 }
@@ -313,7 +565,7 @@ int main() {
     auto& cors = app.get_middleware<crow::CORSHandler>();
     cors.global()
         .headers("Origin", "Content-Type", "Accept", "Authorization")
-        .methods("POST"_method, "GET"_method, "OPTIONS"_method)
+        .methods("POST"_method, "GET"_method, "OPTIONS"_method, "PUT"_method)
         .origin("*"); // В продакшене тут будет конкретный домен
 
     // Укажи здесь свой пароль к БД PostgreSQL
@@ -332,10 +584,29 @@ int main() {
         ([&conn_str](const crow::request& req) { return loginUser(req, conn_str); });
 
     CROW_ROUTE(app, "/api/vacancies").methods(crow::HTTPMethod::GET)
-        ([&conn_str](const crow::request& req) { return getVacancies(req, conn_str); });
+        ([&conn_str](const crow::request& req) { 
+            try {
+                return getVacancies(req, conn_str); 
+            } catch (const std::exception& e) {
+                // Выводим ошибку в консоль сервера
+                CROW_LOG_ERROR << "CRITICAL ERROR in /api/vacancies: " << e.what();
+                // Возвращаем текст ошибки во Flutter
+                return crow::response(500, std::string("Server Error: ") + e.what());
+            } catch (...) {
+                CROW_LOG_ERROR << "UNKNOWN ERROR in /api/vacancies";
+                return crow::response(500, "Unknown Error");
+            }
+        });
 
     CROW_ROUTE(app, "/api/applicants").methods(crow::HTTPMethod::GET)
-        ([&conn_str](const crow::request& req) { return getApplicants(req, conn_str); });
+        ([&conn_str](const crow::request& req) { 
+            try {
+                return getApplicants(req, conn_str);
+            } catch (const std::exception& e) {
+                CROW_LOG_ERROR << "CRITICAL ERROR in /api/applicants: " << e.what();
+                return crow::response(500, e.what());
+            }    
+        });
 
     CROW_ROUTE(app, "/api/download/offer")
     ([](const crow::request& req, crow::response& res) {
@@ -377,11 +648,48 @@ int main() {
         res.end();
     });
 
+    CROW_ROUTE(app, "/api/my-cvs").methods(crow::HTTPMethod::GET)
+        ([&conn_str](const crow::request& req) { return getMyCvs(req, conn_str); });
+
+    CROW_ROUTE(app, "/api/cvs").methods(crow::HTTPMethod::POST)
+        ([&conn_str](const crow::request& req) { return createCv(req, conn_str); });
+
+    // Обрати внимание: тут мы передаем параметр <int> в URL
+    CROW_ROUTE(app, "/api/cvs/<int>").methods(crow::HTTPMethod::PUT)
+        ([&conn_str](const crow::request& req, int cv_id) { return updateCv(req, cv_id, conn_str); });
+
     CROW_ROUTE(app, "/api/apply").methods(crow::HTTPMethod::POST)
         ([&conn_str](const crow::request& req) { return applyToVacancy(req, conn_str); });
 
-    CROW_ROUTE(app, "/api/my-cvs").methods(crow::HTTPMethod::GET)
-        ([&conn_str](const crow::request& req) { return getMyCvs(req, conn_str); });
+    CROW_ROUTE(app, "/api/my-applications").methods(crow::HTTPMethod::GET)
+        ([&conn_str](const crow::request& req) { return getMyApplications(req, conn_str); });
+
+    CROW_ROUTE(app, "/api/activity-types").methods(crow::HTTPMethod::GET)
+    ([&conn_str]() {
+        try {
+            pqxx::connection C(conn_str);
+            pqxx::nontransaction N(C);
+            pqxx::result r = N.exec("SELECT id, name FROM activity_types ORDER BY name");
+            
+            std::vector<crow::json::wvalue> types;
+            for (auto row : r) {
+                crow::json::wvalue t;
+                t["id"] = row["id"].as<int>();
+                t["name"] = row["name"].c_str();
+                types.push_back(std::move(t));
+            }
+            return crow::response(200, crow::json::wvalue(types));
+        } catch (const std::exception &e) {
+            CROW_LOG_ERROR << "Ошибка в /api/activity-types: " << e.what();
+            return crow::response(500, e.what());
+        }
+    });
+
+    CROW_ROUTE(app, "/api/profile").methods(crow::HTTPMethod::GET)
+        ([&conn_str](const crow::request& req) { return getProfile(req, conn_str); });
+
+    CROW_ROUTE(app, "/api/profile").methods(crow::HTTPMethod::PUT)
+        ([&conn_str](const crow::request& req) { return updateProfile(req, conn_str); });
 
     std::cout << "Server starting on http://localhost:8080" << std::endl;
     app.port(8080).multithreaded().run();
