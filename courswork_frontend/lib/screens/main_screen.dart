@@ -11,6 +11,10 @@ import 'my_vacancies_screen.dart';
 import 'employer_responses_screen.dart';
 // Импорты сотрудников
 import 'admin_screen.dart';
+import 'clients_screen.dart';
+import 'deals_screen.dart';
+import 'dictionaries_screen.dart';
+import 'finances_screen.dart';
 
 // ЗАГЛУШКИ ДЛЯ СОТРУДНИКОВ (создадим их позже)
 class PlaceholderScreen extends StatelessWidget {
@@ -83,22 +87,22 @@ class _MainScreenState extends State<MainScreen> {
 
     // Клиенты (База данных)
     if (role == 'operator' || role == 'manager' || role == 'admin' || role == 'owner') {
-      _addTab(const PlaceholderScreen('Клиенты и База'), Icons.groups, 'Клиенты');
+      _addTab(const ClientsScreen(), Icons.groups, 'Клиенты');
     }
 
     // Сделки
     if (role == 'operator' || role == 'manager' || role == 'accountant' || role == 'owner') {
-      _addTab(const PlaceholderScreen('Сделки'), Icons.handshake, 'Сделки');
+      _addTab(const DealsScreen(), Icons.handshake, 'Сделки');
     }
 
     // Справочники
     if (role == 'manager' || role == 'owner') {
-      _addTab(const PlaceholderScreen('Справочники'), Icons.library_books, 'Справочники');
+      _addTab(const DictionariesScreen(), Icons.library_books, 'Справочники');
     }
 
     // Финансы
     if (role == 'accountant' || role == 'owner') {
-      _addTab(const PlaceholderScreen('Финансы'), Icons.account_balance, 'Финансы');
+      _addTab(const FinancesScreen(), Icons.account_balance, 'Финансы');
     }
 
     // Fallback на случай ошибки

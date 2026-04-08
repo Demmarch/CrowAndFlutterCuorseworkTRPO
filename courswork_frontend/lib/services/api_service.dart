@@ -323,6 +323,109 @@ class ApiService {
     return response.statusCode == 200;
   }
 
+  // === ERP: БАЗА КЛИЕНТОВ ===
+  
+  Future<List<dynamic>> getEmployersForErp() async {
+    final response = await http.get(Uri.parse('$baseUrl/erp/employers'), headers: await _getHeaders(requiresAuth: true));
+    if (response.statusCode == 200) return jsonDecode(response.body);
+    throw Exception('Ошибка загрузки работодателей');
+  }
+
+  Future<List<dynamic>> getApplicantCvsForErp(int applicantId) async {
+    final response = await http.get(Uri.parse('$baseUrl/erp/applicants/$applicantId/cvs'), headers: await _getHeaders(requiresAuth: true));
+    if (response.statusCode == 200) return jsonDecode(response.body);
+    throw Exception('Ошибка загрузки резюме');
+  }
+
+  Future<List<dynamic>> getEmployerVacanciesForErp(int employerId) async {
+    final response = await http.get(Uri.parse('$baseUrl/erp/employers/$employerId/vacancies'), headers: await _getHeaders(requiresAuth: true));
+    if (response.statusCode == 200) return jsonDecode(response.body);
+    throw Exception('Ошибка загрузки вакансий');
+  }
+
+  // === СДЕЛКИ ===
+  Future<List<dynamic>> getDeals() async {
+    final response = await http.get(Uri.parse('$baseUrl/deals'), headers: await _getHeaders(requiresAuth: true));
+    if (response.statusCode == 200) return jsonDecode(response.body);
+    throw Exception('Ошибка загрузки сделок');
+  }
+
+  Future<List<dynamic>> getOffersForDeals() async {
+    final response = await http.get(Uri.parse('$baseUrl/erp/offers-for-deals'), headers: await _getHeaders(requiresAuth: true));
+    if (response.statusCode == 200) return jsonDecode(response.body);
+    throw Exception('Ошибка загрузки офферов');
+  }
+
+  Future<bool> createDeal(int applicationId, double commission) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/deals'), 
+      headers: await _getHeaders(requiresAuth: true),
+      body: jsonEncode({'application_id': applicationId, 'commission_amount': commission})
+    );
+    return response.statusCode == 201;
+  }
+
+  Future<bool> updateDealStatus(int dealId, String status) async {
+    final response = await http.put(
+      Uri.parse('$baseUrl/deals/$dealId/status'), 
+      headers: await _getHeaders(requiresAuth: true),
+      body: jsonEncode({'status': status})
+    );
+    return response.statusCode == 200;
+  }
+
+  // === СПРАВОЧНИКИ (ERP) ===
+
+  Future<bool> createActivityType(String name) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/erp/activity-types'), 
+      headers: await _getHeaders(requiresAuth: true),
+      body: jsonEncode({'name': name})
+    );
+    return response.statusCode == 201;
+  }
+
+  Future<bool> updateActivityType(int id, String name) async {
+    final response = await http.put(
+      Uri.parse('$baseUrl/erp/activity-types/$id'), 
+      headers: await _getHeaders(requiresAuth: true),
+      body: jsonEncode({'name': name})
+    );
+    return response.statusCode == 200;
+  }
+
+  // ФИНАНСЫ (ERP)
+  Future<Map<String, dynamic>> getFinances() async {
+    final response = await http.get(
+      Uri.parse('$baseUrl/erp/finances'), 
+      headers: await _getHeaders(requiresAuth: true)
+    );
+    if (response.statusCode == 200) {
+      return jsonDecode(response.body); // Возвращает { "total_revenue": ..., "transactions": [...] }
+    }
+    throw Exception('Ошибка загрузки финансов');
+  }
+
+  // Регистрация сотрудника админом
+  Future<bool> registerEmployee({
+    required String login,
+    required String email,
+    required String password,
+    required String role,
+  }) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/register/employee'),
+      headers: await _getHeaders(requiresAuth: true),
+      body: jsonEncode({
+        'login': login,
+        'email': email,
+        'password': password,
+        'role': role,
+      }),
+    );
+    return response.statusCode == 201;
+  }
+
   // Выход (Очистка локальных данных)
   Future<void> logout() async {
     final prefs = await SharedPreferences.getInstance();

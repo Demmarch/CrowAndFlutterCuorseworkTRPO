@@ -12,8 +12,12 @@ class CustomHeader extends StatelessWidget {
   final VoidCallback? onFilterTap;
 
   final bool showToggle;
-  final int currentSearchMode; // 0 = Соискатели, 1 = Резюме
+  final int currentSearchMode; // 0 = Левая вкладка, 1 = Правая вкладка
   final Function(int)? onSearchModeChanged;
+  
+  // Добавляем динамические названия для вкладок
+  final String toggleLabel0;
+  final String toggleLabel1;
 
   const CustomHeader({
     super.key,
@@ -27,6 +31,8 @@ class CustomHeader extends StatelessWidget {
     this.showToggle = false,
     this.currentSearchMode = 0,
     this.onSearchModeChanged,
+    this.toggleLabel0 = 'По соискателям', // Значение по умолчанию
+    this.toggleLabel1 = 'По резюме',      // Значение по умолчанию
   });
 
   void _logout(BuildContext context) async {
@@ -121,14 +127,15 @@ class CustomHeader extends StatelessWidget {
               ],
             ),
           ],
+          // ПЕРЕКЛЮЧАТЕЛЬ РЕЖИМА ПОИСКА С ДИНАМИЧЕСКИМИ ТЕКСТАМИ
           if (showToggle) ...[
               const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
                 child: SegmentedButton<int>(
-                  segments: const [
-                    ButtonSegment(value: 0, label: Text('По соискателям', style: TextStyle(fontSize: 13))),
-                    ButtonSegment(value: 1, label: Text('По резюме', style: TextStyle(fontSize: 13))),
+                  segments: [
+                    ButtonSegment(value: 0, label: Text(toggleLabel0, style: const TextStyle(fontSize: 13))),
+                    ButtonSegment(value: 1, label: Text(toggleLabel1, style: const TextStyle(fontSize: 13))),
                   ],
                   selected: {currentSearchMode},
                   onSelectionChanged: (Set<int> newSelection) {

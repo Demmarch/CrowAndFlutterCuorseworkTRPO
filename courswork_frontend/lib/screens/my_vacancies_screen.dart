@@ -22,19 +22,24 @@ class _MyVacanciesScreenState extends State<MyVacanciesScreen> {
   }
 
   // Диалоговое окно (Модалка) создания / редактирования вакансии
+  // Диалоговое окно (Модалка) создания / редактирования вакансии
   void _showVacancyDialog([Vacancy? vac]) {
     final titleCtrl = TextEditingController(text: vac?.title ?? '');
     final descCtrl = TextEditingController(text: vac?.description ?? '');
-    final salaryMinCtrl = TextEditingController(text: vac!.salaryMin > 0 ? vac!.salaryMin.toInt().toString() : '');
-    final salaryMaxCtrl = TextEditingController(text: vac!.salaryMax > 0 ? vac!.salaryMax.toInt().toString() : '');
+    
+    // ИСПРАВЛЕНО: Безопасная проверка на null перед обращением к полям
+    final salaryMinCtrl = TextEditingController(text: (vac != null && vac.salaryMin > 0) ? vac.salaryMin.toInt().toString() : '');
+    final salaryMaxCtrl = TextEditingController(text: (vac != null && vac.salaryMax > 0) ? vac.salaryMax.toInt().toString() : '');
     
     int? selectedActivityId;
-    // Ищем ID активности по названию, так как в модели Vacancy у нас только activityType (строка)
-    if (_viewModel.activityTypes.isNotEmpty) {
+    
+    // ИСПРАВЛЕНО: Проверяем, что vac != null, прежде чем искать его activityType
+    if (vac != null && _viewModel.activityTypes.isNotEmpty) {
       final match = _viewModel.activityTypes.where((e) => e['name'] == vac.activityType).toList();
       if (match.isNotEmpty) selectedActivityId = match.first['id'];
     }
-    // Если создаем новую, ставим первую из списка по умолчанию
+    
+    // Если создаем новую (или тип не найден), ставим первую из списка по умолчанию
     if (selectedActivityId == null && _viewModel.activityTypes.isNotEmpty) {
       selectedActivityId = _viewModel.activityTypes.first['id'];
     }
@@ -59,7 +64,7 @@ class _MyVacanciesScreenState extends State<MyVacanciesScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Редактировать вакансию', 
+                    Text(vac == null ? 'Новая вакансия' : 'Редактировать вакансию', 
                       style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 16),
                     
@@ -71,7 +76,7 @@ class _MyVacanciesScreenState extends State<MyVacanciesScreen> {
                     
                     DropdownButtonFormField<int>(
                       decoration: const InputDecoration(labelText: 'Тип активности'),
-                      initialValue: selectedActivityId,
+                      value: selectedActivityId, // ИСПРАВЛЕНО: используем value вместо initialValue для обновления состояния
                       items: _viewModel.activityTypes.map((type) {
                         return DropdownMenuItem<int>(
                           value: type['id'],
@@ -93,7 +98,7 @@ class _MyVacanciesScreenState extends State<MyVacanciesScreen> {
                     
                     DropdownButtonFormField<String>(
                       decoration: const InputDecoration(labelText: 'Статус вакансии'),
-                      initialValue: selectedStatus,
+                      value: selectedStatus, // ИСПРАВЛЕНО: value вместо initialValue
                       items: const [
                         DropdownMenuItem(value: 'active', child: Text('Активна (Видна соискателям)')),
                         DropdownMenuItem(value: 'draft', child: Text('Черновик (Скрыта)')),

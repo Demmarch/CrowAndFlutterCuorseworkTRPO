@@ -56,7 +56,7 @@ class _AdminScreenState extends State<AdminScreen> {
                     const SizedBox(height: 16),
                     
                     TextField(
-                      controller: TextEditingController(text: emp.login),
+                      controller: loginCtrl,
                       decoration: const InputDecoration(labelText: 'Логин сотрудника'),
                     ),
                     const SizedBox(height: 16),
@@ -125,6 +125,89 @@ class _AdminScreenState extends State<AdminScreen> {
     );
   }
 
+  void _showCreateDialog() {
+    final loginCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
+    final passwordCtrl = TextEditingController();
+    String selectedRole = 'operator';
+
+    final Map<String, String> availableRoles = {
+      'admin': 'Администратор',
+      'manager': 'Менеджер',
+      'operator': 'Оператор',
+      'accountant': 'Бухгалтер',
+    };
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.background,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.of(context).viewInsets.bottom,
+                left: 24, right: 24, top: 24,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Новый сотрудник', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 16),
+                    TextField(controller: loginCtrl, decoration: const InputDecoration(labelText: 'Логин')),
+                    const SizedBox(height: 12),
+                    TextField(controller: emailCtrl, decoration: const InputDecoration(labelText: 'Email')),
+                    const SizedBox(height: 12),
+                    TextField(controller: passwordCtrl, decoration: const InputDecoration(labelText: 'Пароль')),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      decoration: const InputDecoration(labelText: 'Должность (Роль)'),
+                      value: selectedRole,
+                      items: availableRoles.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(),
+                      onChanged: (val) => setModalState(() => selectedRole = val!),
+                    ),
+                    const SizedBox(height: 24),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 50,
+                      child: ElevatedButton(
+                        onPressed: () async {
+                          if (loginCtrl.text.isEmpty || passwordCtrl.text.isEmpty) return;
+                          
+                          Navigator.pop(context);
+                          
+                          bool success = await _viewModel.createEmployee(
+                            login: loginCtrl.text.trim(),
+                            email: emailCtrl.text.trim(),
+                            password: passwordCtrl.text.trim(),
+                            role: selectedRole
+                          );
+                          
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              content: Text(success ? 'Сотрудник создан' : 'Ошибка создания'),
+                              backgroundColor: success ? AppColors.success : AppColors.error,
+                            ));
+                          }
+                        },
+                        child: const Text('Создать', style: TextStyle(fontSize: 16)),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                  ],
+                ),
+              ),
+            );
+          }
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -132,6 +215,12 @@ class _AdminScreenState extends State<AdminScreen> {
       builder: (context, child) {
         return Scaffold(
           backgroundColor: AppColors.secondaryBackground,
+          floatingActionButton: FloatingActionButton.extended(
+            onPressed: () => _showCreateDialog(),
+            backgroundColor: AppColors.accent,
+            icon: const Icon(Icons.add, color: Colors.white),
+            label: const Text('Добавить', style: TextStyle(color: Colors.white)),
+          ),
           body: Column(
             children: [
               const CustomHeader(

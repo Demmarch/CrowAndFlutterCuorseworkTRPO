@@ -40,4 +40,24 @@ class AdminViewModel extends ChangeNotifier {
       return false;
     }
   }
+  Future<bool> createEmployee({
+    required String login,
+    required String email,
+    required String password,
+    required String role,
+  }) async {
+    try {
+      bool success = await _apiService.registerEmployee(
+        login: login,
+        email: email,
+        password: password,
+        role: role,
+      );
+      if (success) await loadData();
+      return success;
+    } catch (e) {
+      print("Ошибка создания сотрудника: $e");
+      return false;
+    }
+  }
 }
