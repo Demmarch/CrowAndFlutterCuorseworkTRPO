@@ -37,7 +37,7 @@ class _DealsScreenState extends State<DealsScreen> {
   // Диалог создания сделки (Доступно только Операторам/Менеджерам/Владельцам)
   void _showCreateDealDialog() {
     int? selectedOfferId;
-    final commissionCtrl = TextEditingController();
+    final commissionCtrl = TextEditingController(text: '1500');
 
     showDialog(
       context: context,
