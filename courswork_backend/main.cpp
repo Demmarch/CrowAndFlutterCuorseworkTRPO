@@ -12,6 +12,8 @@
 #include <fstream>
 #include <sstream>
 
+#include <cstdint>
+
 // Хранилище времени последнего скачивания для каждого IP
 std::unordered_map<std::string, std::chrono::steady_clock::time_point> offer_rate_limits;
 std::mutex rl_mutex; // Мьютекс для безопасной многопоточности
@@ -31,7 +33,7 @@ std::string getRoleFromHeader(const crow::request& req) {
 }
 
 // Получение ID пользователя из заголовка
-long long getUserIdFromHeader(const crow::request& req) {
+int64_t getUserIdFromHeader(const crow::request& req) {
     auto auth_header = req.get_header_value("Authorization");
     if (auth_header.find("Bearer ") == 0) {
         std::string token = auth_header.substr(7);
@@ -61,7 +63,7 @@ crow::response applicantReg(const crow::request& req, const std::string& conn_st
             "INSERT INTO users (login, email, password_hash, role) VALUES ($1, $2, crypt($3, gen_salt('bf')), 'applicant') RETURNING id",
             pqxx::params{login, email, password}
         );
-        long long user_id = r[0][0].as<long long>();
+        int64_t user_id = r[0][0].as<int64_t>();
 
         W.exec(
             "INSERT INTO applicants (user_id, first_name, last_name) VALUES ($1, $2, $3)",
@@ -69,7 +71,7 @@ crow::response applicantReg(const crow::request& req, const std::string& conn_st
         );
 
         W.commit();
-        
+
         return crow::response(201, crow::json::wvalue({{"status", "success"}, {"user_id", user_id}}));
     } catch (const std::exception &e) {
         return crow::response(500, e.what());
@@ -93,7 +95,7 @@ crow::response employerReg(const crow::request& req, const std::string& conn_str
             "INSERT INTO users (login, email, password_hash, role) VALUES ($1, $2, crypt($3, gen_salt('bf')), 'employer') RETURNING id",
             pqxx::params{login, email, password}
         );
-        long long user_id = r[0][0].as<long long>();
+        int64_t user_id = r[0][0].as<int64_t>();
 
         W.exec(
             "INSERT INTO employers (user_id, company_name) VALUES ($1, $2)",
@@ -101,7 +103,7 @@ crow::response employerReg(const crow::request& req, const std::string& conn_str
         );
 
         W.commit();
-        
+
         return crow::response(201, crow::json::wvalue({{"status", "success"}, {"user_id", user_id}}));
     } catch (const std::exception &e) {
         return crow::response(500, e.what());
@@ -130,10 +132,10 @@ crow::response employeeReg(const crow::request& req, const std::string& conn_str
             "INSERT INTO users (login, email, password_hash, role) VALUES ($1, $2, crypt($3, gen_salt('bf')), $4) RETURNING id",
             pqxx::params{login, email, password, role}
         );
-        
+
         W.commit();
-        
-        return crow::response(201, crow::json::wvalue({{"status", "success"}, {"user_id", r[0][0].as<long long>()}}));
+
+        return crow::response(201, crow::json::wvalue({{"status", "success"}, {"user_id", r[0][0].as<int64_t>()}}));
     } catch (const std::exception &e) {
         return crow::response(500, e.what());
     }
@@ -163,9 +165,9 @@ crow::response loginUser(const crow::request& req, const std::string& conn_str) 
 
         crow::json::wvalue res;
         res["status"] = "success";
-        res["user_id"] = r[0]["id"].as<long long>();
+        res["user_id"] = r[0]["id"].as<int64_t>();
         res["role"] = r[0]["role"].c_str();
-        res["token"] = std::to_string(r[0]["id"].as<long long>()) + ":" + r[0]["role"].c_str();
+        res["token"] = std::to_string(r[0]["id"].as<int64_t>()) + ":" + r[0]["role"].c_str();
 
         return crow::response(200, res);
     } catch (const std::exception &e) {
@@ -175,20 +177,20 @@ crow::response loginUser(const crow::request& req, const std::string& conn_str) 
 
 // Получение данных профиля
 crow::response getProfile(const crow::request& req, const std::string& conn_str) {
-    long long user_id = getUserIdFromHeader(req);
+    int64_t user_id = getUserIdFromHeader(req);
     std::string role = getRoleFromHeader(req);
     if (user_id == -1 || role.empty()) return crow::response(401, "Unauthorized");
 
     try {
         pqxx::connection C(conn_str);
         pqxx::nontransaction N(C);
-        
+
         crow::json::wvalue res;
-        
+
         // Исправлено: используем N.exec с pqxx::params
         pqxx::result u = N.exec("SELECT login, email FROM users WHERE id = $1", pqxx::params{user_id});
         if (u.empty()) return crow::response(404, "User not found");
-        
+
         res["login"] = u[0]["login"].c_str();
         res["email"] = u[0]["email"].c_str();
         res["role"] = role;
@@ -223,7 +225,7 @@ crow::response getProfile(const crow::request& req, const std::string& conn_str)
 
 // Обновление профиля
 crow::response updateProfile(const crow::request& req, const std::string& conn_str) {
-    long long user_id = getUserIdFromHeader(req);
+    int64_t user_id = getUserIdFromHeader(req);
     std::string role = getRoleFromHeader(req);
     if (user_id == -1 || role.empty()) return crow::response(401, "Unauthorized");
 
@@ -248,7 +250,7 @@ crow::response updateProfile(const crow::request& req, const std::string& conn_s
             std::string first_name = body.has("first_name") ? std::string(body["first_name"].s()) : "";
             std::string middle_name = body.has("middle_name") ? std::string(body["middle_name"].s()) : "";
             std::string phone = body.has("phone") ? std::string(body["phone"].s()) : "";
-            
+
             // Исправлено: W.exec вместо W.exec_params
             W.exec(
                 "UPDATE applicants SET last_name = $1, first_name = $2, middle_name = $3, phone = $4 WHERE user_id = $5",
@@ -288,15 +290,15 @@ crow::response getVacancies(const crow::request& req, const std::string& conn_st
     try {
         pqxx::connection C(conn_str);
         pqxx::nontransaction N(C);
-        
+
         // Джоиним справочник активностей и работодателей для получения полных данных
-        std::string query = 
+        std::string query =
             "SELECT v.id, v.title, v.description, v.salary_min, v.salary_max, v.status, v.created_at, "
             "a.name AS activity_type, e.company_name "
             "FROM vacancies v "
             "LEFT JOIN activity_types a ON v.activity_type_id = a.id "
             "LEFT JOIN employers e ON v.employer_id = e.id "
-            "WHERE v.title ILIKE $1 "; 
+            "WHERE v.title ILIKE $1 ";
             // ILIKE $1 ищет совпадения без учета регистра. Если search пустой, найдет всё ('%%')
 
         if (role == "applicant") {
@@ -309,11 +311,11 @@ crow::response getVacancies(const crow::request& req, const std::string& conn_st
         std::string search_pattern = "%" + search + "%";
 
         pqxx::result r = N.exec(query, pqxx::params{search_pattern, limit, offset});
-        
+
         std::vector<crow::json::wvalue> vacancies;
         for (auto row : r) {
             crow::json::wvalue vac;
-            vac["id"] = row["id"].as<long long>();
+            vac["id"] = row["id"].as<int64_t>();
             vac["title"] = row["title"].c_str();
             vac["description"] = row["description"].is_null() ? "" : row["description"].c_str();
             vac["salary_min"] = row["salary_min"].is_null() ? 0 : row["salary_min"].as<double>();
@@ -333,14 +335,14 @@ crow::response getVacancies(const crow::request& req, const std::string& conn_st
 }
 
 crow::response getMyCvs(const crow::request& req, const std::string& conn_str) {
-    long long user_id = getUserIdFromHeader(req);
+    int64_t user_id = getUserIdFromHeader(req);
     if (user_id == -1) return crow::response(401, "Unauthorized");
 
     try {
         pqxx::connection C(conn_str);
         pqxx::nontransaction N(C);
-        
-        std::string query = 
+
+        std::string query =
             "SELECT c.id, c.title, c.description, c.is_active, c.created_at, c.activity_type_id, at.name as activity_type "
             "FROM cvs c "
             "JOIN applicants a ON c.applicant_id = a.id "
@@ -350,11 +352,11 @@ crow::response getMyCvs(const crow::request& req, const std::string& conn_str) {
 
         // Исправлено: exec вместо exec_params
         pqxx::result r = N.exec(query, pqxx::params{user_id});
-        
+
         std::vector<crow::json::wvalue> cvs;
         for (auto row : r) {
             crow::json::wvalue cv;
-            cv["id"] = row["id"].as<long long>();
+            cv["id"] = row["id"].as<int64_t>();
             cv["title"] = row["title"].c_str();
             cv["description"] = row["description"].is_null() ? "" : row["description"].c_str();
             cv["is_active"] = row["is_active"].as<bool>();
@@ -371,7 +373,7 @@ crow::response getMyCvs(const crow::request& req, const std::string& conn_str) {
 }
 
 crow::response createCv(const crow::request& req, const std::string& conn_str) {
-    long long user_id = getUserIdFromHeader(req);
+    int64_t user_id = getUserIdFromHeader(req);
     if (user_id == -1) return crow::response(401, "Unauthorized");
 
     auto body = crow::json::load(req.body);
@@ -384,7 +386,7 @@ crow::response createCv(const crow::request& req, const std::string& conn_str) {
         // Исправлено: exec вместо exec_params
         pqxx::result app_res = W.exec("SELECT id FROM applicants WHERE user_id = $1", pqxx::params{user_id});
         if (app_res.empty()) return crow::response(403, "Только соискатель может создавать резюме");
-        long long applicant_id = app_res[0]["id"].as<long long>();
+        int64_t applicant_id = app_res[0]["id"].as<int64_t>();
 
         std::string title = body["title"].s();
         std::string description = body.has("description") ? std::string(body["description"].s()) : "";
@@ -407,7 +409,7 @@ crow::response createCv(const crow::request& req, const std::string& conn_str) {
 }
 
 crow::response updateCv(const crow::request& req, int cv_id, const std::string& conn_str) {
-    long long user_id = getUserIdFromHeader(req);
+    int64_t user_id = getUserIdFromHeader(req);
     std::string role = getRoleFromHeader(req);
     if (user_id == -1) return crow::response(401, "Unauthorized");
 
@@ -444,7 +446,7 @@ crow::response updateCv(const crow::request& req, int cv_id, const std::string& 
 }
 
 crow::response applyToVacancy(const crow::request& req, const std::string& conn_str) {
-    long long user_id = getUserIdFromHeader(req);
+    int64_t user_id = getUserIdFromHeader(req);
     if (user_id == -1) return crow::response(401, "Unauthorized");
 
     auto body = crow::json::load(req.body);
@@ -454,8 +456,8 @@ crow::response applyToVacancy(const crow::request& req, const std::string& conn_
         pqxx::connection C(conn_str);
         pqxx::work W(C);
 
-        long long vacancy_id = body["vacancy_id"].i();
-        long long cv_id = body["cv_id"].i();
+        int64_t vacancy_id = body["vacancy_id"].i();
+        int64_t cv_id = body["cv_id"].i();
 
         // Исправлено: exec вместо exec_params
         pqxx::result cv_check = W.exec("SELECT is_active FROM cvs WHERE id = $1", pqxx::params{cv_id});
@@ -487,14 +489,14 @@ crow::response applyToVacancy(const crow::request& req, const std::string& conn_
 }
 
 crow::response getMyApplications(const crow::request& req, const std::string& conn_str) {
-    long long user_id = getUserIdFromHeader(req);
+    int64_t user_id = getUserIdFromHeader(req);
     if (user_id == -1) return crow::response(401, "Unauthorized");
 
     try {
         pqxx::connection C(conn_str);
         pqxx::nontransaction N(C);
-        
-        std::string query = 
+
+        std::string query =
             "SELECT app.id, app.status, app.created_at, "
             "v.title AS vacancy_title, e.company_name, "
             "c.title AS cv_title "
@@ -508,11 +510,11 @@ crow::response getMyApplications(const crow::request& req, const std::string& co
 
         // Исправлено: exec вместо exec_params
         pqxx::result r = N.exec(query, pqxx::params{user_id});
-        
+
         std::vector<crow::json::wvalue> apps;
         for (auto row : r) {
             crow::json::wvalue a;
-            a["id"] = row["id"].as<long long>();
+            a["id"] = row["id"].as<int64_t>();
             a["status"] = row["status"].c_str();
             a["created_at"] = row["created_at"].is_null() ? "" : row["created_at"].c_str();
             a["vacancy_title"] = row["vacancy_title"].c_str();
@@ -537,23 +539,23 @@ crow::response getApplicants(const crow::request& req, const std::string& conn_s
     try {
         pqxx::connection C(conn_str);
         pqxx::nontransaction N(C);
-        
+
         // Запрашиваем только базовые данные соискателей
         pqxx::result r = N.exec(
             "SELECT id, first_name, last_name, middle_name, phone "
             "FROM applicants "
             "ORDER BY id DESC"
         );
-        
+
         std::vector<crow::json::wvalue> applicants;
         for (auto row : r) {
             crow::json::wvalue app;
-            app["id"] = row["id"].as<long long>();
+            app["id"] = row["id"].as<int64_t>();
             app["first_name"] = row["first_name"].is_null() ? "" : row["first_name"].c_str();
             app["last_name"] = row["last_name"].is_null() ? "" : row["last_name"].c_str();
             app["middle_name"] = row["middle_name"].is_null() ? "" : row["middle_name"].c_str();
             app["phone"] = row["phone"].is_null() ? "" : row["phone"].c_str();
-            
+
             applicants.push_back(std::move(app));
         }
 
@@ -567,18 +569,18 @@ crow::response getApplicants(const crow::request& req, const std::string& conn_s
 
 // Получить свои вакансии (Работодатель)
 crow::response getMyVacancies(const crow::request& req, const std::string& conn_str) {
-    long long user_id = getUserIdFromHeader(req);
+    int64_t user_id = getUserIdFromHeader(req);
     if (user_id == -1) return crow::response(401, "Unauthorized");
 
     try {
         pqxx::connection C(conn_str);
         pqxx::nontransaction N(C);
-        
+
         pqxx::result emp_r = N.exec("SELECT id FROM employers WHERE user_id = $1", pqxx::params{user_id});
         if (emp_r.empty()) return crow::response(403, "Access denied. Not an employer.");
-        long long emp_id = emp_r[0][0].as<long long>();
+        int64_t emp_id = emp_r[0][0].as<int64_t>();
 
-        std::string query = 
+        std::string query =
             "SELECT v.id, v.title, v.description, v.salary_min::int, v.salary_max::int, v.status, v.created_at, "
             "a.name AS activity_type, e.company_name "
             "FROM vacancies v "
@@ -588,11 +590,11 @@ crow::response getMyVacancies(const crow::request& req, const std::string& conn_
             "ORDER BY v.created_at DESC";
 
         pqxx::result r = N.exec(query, pqxx::params{emp_id});
-        
+
         std::vector<crow::json::wvalue> vacancies;
         for (auto row : r) {
             crow::json::wvalue vac;
-            vac["id"] = row["id"].as<long long>();
+            vac["id"] = row["id"].as<int64_t>();
             vac["title"] = row["title"].c_str();
             vac["description"] = row["description"].is_null() ? "" : row["description"].c_str();
             vac["salary_min"] = row["salary_min"].is_null() ? 0 : row["salary_min"].as<int>();
@@ -612,7 +614,7 @@ crow::response getMyVacancies(const crow::request& req, const std::string& conn_
 
 // Создать вакансию (POST)
 crow::response createVacancy(const crow::request& req, const std::string& conn_str) {
-    long long user_id = getUserIdFromHeader(req);
+    int64_t user_id = getUserIdFromHeader(req);
     if (user_id == -1) return crow::response(401, "Unauthorized");
 
     auto body = crow::json::load(req.body);
@@ -621,10 +623,10 @@ crow::response createVacancy(const crow::request& req, const std::string& conn_s
     try {
         pqxx::connection C(conn_str);
         pqxx::work W(C);
-        
+
         pqxx::result emp_r = W.exec("SELECT id FROM employers WHERE user_id = $1", pqxx::params{user_id});
         if (emp_r.empty()) return crow::response(403, "Not an employer");
-        long long emp_id = emp_r[0][0].as<long long>();
+        int64_t emp_id = emp_r[0][0].as<int64_t>();
 
         std::string title = std::string(body["title"].s());
         std::string description = body.has("description") ? std::string(body["description"].s()) : "";
@@ -649,7 +651,7 @@ crow::response createVacancy(const crow::request& req, const std::string& conn_s
 
 // Обновить вакансию (PUT) - здесь же мы будем менять статус на closed/archived
 crow::response updateVacancy(const crow::request& req, int vac_id, const std::string& conn_str) {
-    long long user_id = getUserIdFromHeader(req);
+    int64_t user_id = getUserIdFromHeader(req);
     std::string role = getRoleFromHeader(req);
     if (user_id == -1) return crow::response(401, "Unauthorized");
 
@@ -692,7 +694,7 @@ crow::response getApplicantCvs(const crow::request& req, int applicant_id, const
     try {
         pqxx::connection C(conn_str);
         pqxx::nontransaction N(C);
-        
+
         pqxx::result r = N.exec(
             "SELECT c.id, c.title, c.description, at.name as activity_type "
             "FROM cvs c "
@@ -700,11 +702,11 @@ crow::response getApplicantCvs(const crow::request& req, int applicant_id, const
             "WHERE c.applicant_id = $1 AND c.is_active = true",
             pqxx::params{applicant_id}
         );
-        
+
         std::vector<crow::json::wvalue> cvs;
         for (auto row : r) {
             crow::json::wvalue cv;
-            cv["id"] = row["id"].as<long long>();
+            cv["id"] = row["id"].as<int64_t>();
             cv["title"] = row["title"].c_str();
             cv["description"] = row["description"].is_null() ? "" : row["description"].c_str();
             cv["activity_type"] = row["activity_type"].is_null() ? "" : row["activity_type"].c_str();
@@ -719,7 +721,7 @@ crow::response getApplicantCvs(const crow::request& req, int applicant_id, const
 
 // Создание Оффера (Работодатель сам создает отклик со статусом 'offer')
 crow::response createOffer(const crow::request& req, const std::string& conn_str) {
-    long long user_id = getUserIdFromHeader(req);
+    int64_t user_id = getUserIdFromHeader(req);
     if (user_id == -1) return crow::response(401, "Unauthorized");
 
     auto body = crow::json::load(req.body);
@@ -729,8 +731,8 @@ crow::response createOffer(const crow::request& req, const std::string& conn_str
         pqxx::connection C(conn_str);
         pqxx::work W(C);
 
-        long long vacancy_id = body["vacancy_id"].i();
-        long long cv_id = body["cv_id"].i();
+        int64_t vacancy_id = body["vacancy_id"].i();
+        int64_t cv_id = body["cv_id"].i();
 
         // Проверяем, что вакансия принадлежит этому работодателю
         pqxx::result vac_check = W.exec(
@@ -761,14 +763,14 @@ crow::response createOffer(const crow::request& req, const std::string& conn_str
 
 // Получить все отклики на свои вакансии
 crow::response getEmployerApplications(const crow::request& req, const std::string& conn_str) {
-    long long user_id = getUserIdFromHeader(req);
+    int64_t user_id = getUserIdFromHeader(req);
     if (user_id == -1) return crow::response(401, "Unauthorized");
 
     try {
         pqxx::connection C(conn_str);
         pqxx::nontransaction N(C);
-        
-        std::string query = 
+
+        std::string query =
             "SELECT app.id, app.status, app.created_at, "
             "v.title AS vacancy_title, c.title AS cv_title, "
             "appc.first_name, appc.last_name, appc.phone "
@@ -781,11 +783,11 @@ crow::response getEmployerApplications(const crow::request& req, const std::stri
             "ORDER BY app.created_at DESC";
 
         pqxx::result r = N.exec(query, pqxx::params{user_id});
-        
+
         std::vector<crow::json::wvalue> apps;
         for (auto row : r) {
             crow::json::wvalue a;
-            a["id"] = row["id"].as<long long>();
+            a["id"] = row["id"].as<int64_t>();
             a["status"] = row["status"].c_str();
             a["created_at"] = row["created_at"].is_null() ? "" : row["created_at"].c_str();
             a["vacancy_title"] = row["vacancy_title"].c_str();
@@ -803,7 +805,7 @@ crow::response getEmployerApplications(const crow::request& req, const std::stri
 
 // Изменить статус отклика (review, interview, rejected)
 crow::response updateApplicationStatus(const crow::request& req, int app_id, const std::string& conn_str) {
-    long long user_id = getUserIdFromHeader(req);
+    int64_t user_id = getUserIdFromHeader(req);
     if (user_id == -1) return crow::response(401, "Unauthorized");
 
     auto body = crow::json::load(req.body);
@@ -852,7 +854,7 @@ crow::response searchActiveCvs(const crow::request& req, const std::string& conn
         pqxx::connection C(conn_str);
         pqxx::nontransaction N(C);
 
-        std::string query = 
+        std::string query =
             "SELECT c.id, c.title, c.description, c.created_at, "
             "at.name AS activity_type, "
             "a.id AS applicant_id, a.first_name, a.last_name, a.middle_name "
@@ -864,11 +866,11 @@ crow::response searchActiveCvs(const crow::request& req, const std::string& conn
             "ORDER BY c.created_at DESC LIMIT 100"; // Лимит для безопасности
 
         pqxx::result r = N.exec(query, pqxx::params{search_pattern});
-        
+
         std::vector<crow::json::wvalue> cvs;
         for (auto row : r) {
             crow::json::wvalue cv;
-            cv["id"] = row["id"].as<long long>();
+            cv["id"] = row["id"].as<int64_t>();
             cv["title"] = row["title"].c_str();
             cv["description"] = row["description"].is_null() ? "" : row["description"].c_str();
             cv["created_at"] = row["created_at"].is_null() ? "" : row["created_at"].c_str();
@@ -882,7 +884,7 @@ crow::response searchActiveCvs(const crow::request& req, const std::string& conn
             if (!f_name.empty()) full_name += " " + f_name;
             if (!m_name.empty()) full_name += " " + m_name;
 
-            cv["applicant_id"] = row["applicant_id"].as<long long>();
+            cv["applicant_id"] = row["applicant_id"].as<int64_t>();
             cv["applicant_name"] = full_name.empty() ? "Неизвестно" : full_name;
 
             cvs.push_back(std::move(cv));
@@ -902,16 +904,16 @@ crow::response getEmployeesForAdmin(const crow::request& req, const std::string&
     try {
         pqxx::connection C(conn_str);
         pqxx::nontransaction N(C);
-        
+
         // Админ не должен видеть или менять owner'а
         pqxx::result r = N.exec(
             "SELECT id, login, email, role, created_at FROM users WHERE role NOT IN ('owner', 'applicant', 'employer') ORDER BY id DESC"
         );
-        
+
         std::vector<crow::json::wvalue> users;
         for (auto row : r) {
             crow::json::wvalue u;
-            u["id"] = row["id"].as<long long>();
+            u["id"] = row["id"].as<int64_t>();
             u["login"] = row["login"].c_str();
             u["email"] = row["email"].is_null() ? "" : row["email"].c_str();
             u["role"] = row["role"].c_str();
@@ -951,7 +953,7 @@ crow::response adminUpdateUser(const crow::request& req, int target_id, const st
             std::string new_login = std::string(body["login"].s());
             W.exec("UPDATE users SET login = $1 WHERE id = $2", pqxx::params{new_login, target_id});
         }
-        
+
         if (body.has("role")) {
             std::string new_role = std::string(body["role"].s());
             if (new_role == "owner" || new_role == "employer" || new_role == "applicant") {
@@ -970,7 +972,7 @@ crow::response adminUpdateUser(const crow::request& req, int target_id, const st
 
 // Создание сделки
 crow::response createDeal(const crow::request& req, const std::string& conn_str) {
-    long long operator_id = getUserIdFromHeader(req);
+    int64_t operator_id = getUserIdFromHeader(req);
     std::string role = getRoleFromHeader(req);
     if (role != "operator" && role != "manager" && role != "owner") return crow::response(403, "Access denied");
 
@@ -981,7 +983,7 @@ crow::response createDeal(const crow::request& req, const std::string& conn_str)
         pqxx::connection C(conn_str);
         pqxx::work W(C);
 
-        long long app_id = body["application_id"].i();
+        int64_t app_id = body["application_id"].i();
         double comm = body["commission_amount"].d();
 
         // Статус жестко 'pending', дата проставляется сервером
@@ -1041,13 +1043,13 @@ crow::response getEmployersForErp(const crow::request& req, const std::string& c
     try {
         pqxx::connection C(conn_str);
         pqxx::nontransaction N(C);
-        
+
         pqxx::result r = N.exec("SELECT id, company_name, phone, address FROM employers ORDER BY id DESC");
-        
+
         std::vector<crow::json::wvalue> employers;
         for (auto row : r) {
             crow::json::wvalue e;
-            e["id"] = row["id"].as<long long>();
+            e["id"] = row["id"].as<int64_t>();
             e["company_name"] = row["company_name"].is_null() ? "" : row["company_name"].c_str();
             e["phone"] = row["phone"].is_null() ? "" : row["phone"].c_str();
             e["address"] = row["address"].is_null() ? "" : row["address"].c_str();
@@ -1068,18 +1070,18 @@ crow::response getApplicantCvsForErp(const crow::request& req, int applicant_id,
     try {
         pqxx::connection C(conn_str);
         pqxx::nontransaction N(C);
-        
+
         pqxx::result r = N.exec(
             "SELECT c.id, c.title, c.description, c.is_active, c.created_at, c.activity_type_id, at.name as activity_type "
             "FROM cvs c LEFT JOIN activity_types at ON c.activity_type_id = at.id "
-            "WHERE c.applicant_id = $1 ORDER BY c.id DESC", 
+            "WHERE c.applicant_id = $1 ORDER BY c.id DESC",
             pqxx::params{applicant_id}
         );
-        
+
         std::vector<crow::json::wvalue> cvs;
         for (auto row : r) {
             crow::json::wvalue cv;
-            cv["id"] = row["id"].as<long long>();
+            cv["id"] = row["id"].as<int64_t>();
             cv["title"] = row["title"].c_str();
             cv["description"] = row["description"].is_null() ? "" : row["description"].c_str();
             cv["is_active"] = row["is_active"].as<bool>();
@@ -1103,21 +1105,21 @@ crow::response getEmployerVacanciesForErp(const crow::request& req, int employer
     try {
         pqxx::connection C(conn_str);
         pqxx::nontransaction N(C);
-        
+
         pqxx::result r = N.exec(
             "SELECT v.id, v.title, v.description, v.salary_min::int, v.salary_max::int, v.status, v.created_at, "
             "a.name AS activity_type, e.company_name "
             "FROM vacancies v "
             "LEFT JOIN activity_types a ON v.activity_type_id = a.id "
             "LEFT JOIN employers e ON v.employer_id = e.id "
-            "WHERE v.employer_id = $1 ORDER BY v.id DESC", 
+            "WHERE v.employer_id = $1 ORDER BY v.id DESC",
             pqxx::params{employer_id}
         );
-        
+
         std::vector<crow::json::wvalue> vacancies;
         for (auto row : r) {
             crow::json::wvalue vac;
-            vac["id"] = row["id"].as<long long>();
+            vac["id"] = row["id"].as<int64_t>();
             vac["title"] = row["title"].c_str();
             vac["description"] = row["description"].is_null() ? "" : row["description"].c_str();
             vac["salary_min"] = row["salary_min"].is_null() ? 0 : row["salary_min"].as<int>();
@@ -1143,8 +1145,8 @@ crow::response getDeals(const crow::request& req, const std::string& conn_str) {
     try {
         pqxx::connection C(conn_str);
         pqxx::nontransaction N(C);
-        
-        std::string query = 
+
+        std::string query =
             "SELECT d.id, d.commission_amount, d.status, d.deal_date, d.payment_date, "
             "app.id AS application_id, v.title AS vacancy_title, e.company_name, "
             "appc.first_name, appc.last_name, u.login AS operator_login "
@@ -1158,24 +1160,24 @@ crow::response getDeals(const crow::request& req, const std::string& conn_str) {
             "ORDER BY d.deal_date DESC";
 
         pqxx::result r = N.exec(query);
-        
+
         std::vector<crow::json::wvalue> deals;
         for (auto row : r) {
             crow::json::wvalue d;
-            d["id"] = row["id"].as<long long>();
+            d["id"] = row["id"].as<int64_t>();
             d["commission_amount"] = row["commission_amount"].as<double>();
             d["status"] = row["status"].c_str();
             d["deal_date"] = row["deal_date"].is_null() ? "" : row["deal_date"].c_str();
             d["payment_date"] = row["payment_date"].is_null() ? "" : row["payment_date"].c_str();
-            d["application_id"] = row["application_id"].as<long long>();
+            d["application_id"] = row["application_id"].as<int64_t>();
             d["vacancy_title"] = row["vacancy_title"].c_str();
             d["company_name"] = row["company_name"].c_str();
-            
+
             std::string fn = row["first_name"].is_null() ? "" : row["first_name"].c_str();
             std::string ln = row["last_name"].is_null() ? "" : row["last_name"].c_str();
             d["applicant_name"] = ln + " " + fn;
             d["operator_login"] = row["operator_login"].c_str();
-            
+
             deals.push_back(std::move(d));
         }
         return crow::response(200, crow::json::wvalue(deals));
@@ -1193,8 +1195,8 @@ crow::response getOffersForDeals(const crow::request& req, const std::string& co
     try {
         pqxx::connection C(conn_str);
         pqxx::nontransaction N(C);
-        
-        std::string query = 
+
+        std::string query =
             "SELECT app.id, v.title AS vacancy_title, e.company_name, "
             "appc.first_name, appc.last_name "
             "FROM applications app "
@@ -1206,25 +1208,25 @@ crow::response getOffersForDeals(const crow::request& req, const std::string& co
             "ORDER BY app.created_at DESC";
 
         pqxx::result r = N.exec(query);
-        
+
         std::vector<crow::json::wvalue> offers;
         for (auto row : r) {
             crow::json::wvalue o;
-            o["id"] = row["id"].as<long long>();
+            o["id"] = row["id"].as<int64_t>();
             o["vacancy_title"] = row["vacancy_title"].c_str();
-            
+
             // Сохраняем значения в std::string перед добавлением в JSON
             std::string company_name = row["company_name"].c_str();
             o["company_name"] = company_name;
-            
+
             std::string fn = row["first_name"].is_null() ? "" : row["first_name"].c_str();
             std::string ln = row["last_name"].is_null() ? "" : row["last_name"].c_str();
             std::string applicant_name = ln + (fn.empty() ? "" : " " + fn);
             o["applicant_name"] = applicant_name;
-            
+
             // Используем локальные переменные для конкатенации
             o["display_text"] = company_name + " -> " + applicant_name;
-            
+
             offers.push_back(std::move(o));
         }
         return crow::response(200, crow::json::wvalue(offers));
@@ -1297,9 +1299,9 @@ crow::response getFinances(const crow::request& req, const std::string& conn_str
     try {
         pqxx::connection C(conn_str);
         pqxx::nontransaction N(C);
-        
+
         // Запрашиваем только оплаченные сделки (status = 'paid')
-        std::string query = 
+        std::string query =
             "SELECT d.id, d.commission_amount, d.payment_date, "
             "v.title AS vacancy_title, e.company_name, u.login AS operator_login "
             "FROM deals d "
@@ -1311,25 +1313,25 @@ crow::response getFinances(const crow::request& req, const std::string& conn_str
             "ORDER BY d.payment_date DESC";
 
         pqxx::result r = N.exec(query);
-        
+
         double total_revenue = 0.0;
         std::vector<crow::json::wvalue> transactions;
-        
+
         for (auto row : r) {
             crow::json::wvalue t;
-            t["id"] = row["id"].as<long long>();
+            t["id"] = row["id"].as<int64_t>();
             double comm = row["commission_amount"].as<double>();
             t["commission_amount"] = comm;
             total_revenue += comm; // Считаем общую выручку прямо на лету
-            
+
             t["payment_date"] = row["payment_date"].is_null() ? "" : row["payment_date"].c_str();
             t["vacancy_title"] = row["vacancy_title"].c_str();
             t["company_name"] = row["company_name"].c_str();
             t["operator_login"] = row["operator_login"].c_str();
-            
+
             transactions.push_back(std::move(t));
         }
-        
+
         // Возвращаем объект с общей суммой и массивом транзакций
         crow::json::wvalue response_data;
         response_data["total_revenue"] = total_revenue;
@@ -1366,9 +1368,9 @@ int main() {
         ([&conn_str](const crow::request& req) { return loginUser(req, conn_str); });
 
     CROW_ROUTE(app, "/api/vacancies").methods(crow::HTTPMethod::GET)
-        ([&conn_str](const crow::request& req) { 
+        ([&conn_str](const crow::request& req) {
             try {
-                return getVacancies(req, conn_str); 
+                return getVacancies(req, conn_str);
             } catch (const std::exception& e) {
                 // Выводим ошибку в консоль сервера
                 CROW_LOG_ERROR << "CRITICAL ERROR in /api/vacancies: " << e.what();
@@ -1381,19 +1383,19 @@ int main() {
         });
 
     CROW_ROUTE(app, "/api/applicants").methods(crow::HTTPMethod::GET)
-        ([&conn_str](const crow::request& req) { 
+        ([&conn_str](const crow::request& req) {
             try {
                 return getApplicants(req, conn_str);
             } catch (const std::exception& e) {
                 CROW_LOG_ERROR << "CRITICAL ERROR in /api/applicants: " << e.what();
                 return crow::response(500, e.what());
-            }    
+            }
         });
 
     CROW_ROUTE(app, "/api/download/offer")
     ([](const crow::request& req, crow::response& res) {
         std::string ip = req.remote_ip_address;
-        
+
         // Проверка на спам (Кулдаун 10 секунд для одного IP)
         {
             std::lock_guard<std::mutex> lock(rl_mutex);
@@ -1401,7 +1403,7 @@ int main() {
             if (it != offer_rate_limits.end()) {
                 auto now = std::chrono::steady_clock::now();
                 auto duration = std::chrono::duration_cast<std::chrono::seconds>(now - it->second).count();
-                if (duration < 10) { 
+                if (duration < 10) {
                     res.code = 429; // Too Many Requests
                     res.body = "Пожалуйста, подождите 10 секунд перед следующим скачиванием.";
                     res.end();
@@ -1422,7 +1424,7 @@ int main() {
 
         std::ostringstream contents;
         contents << file.rdbuf();
-        
+
         res.set_header("Content-Type", "application/pdf");
         // Заголовок, заставляющий браузер именно СКАЧАТЬ файл, а не просто открыть
         res.set_header("Content-Disposition", "attachment; filename=\"Dump.pdf\"");
@@ -1452,7 +1454,7 @@ int main() {
             pqxx::connection C(conn_str);
             pqxx::nontransaction N(C);
             pqxx::result r = N.exec("SELECT id, name FROM activity_types ORDER BY name");
-            
+
             std::vector<crow::json::wvalue> types;
             for (auto row : r) {
                 crow::json::wvalue t;
